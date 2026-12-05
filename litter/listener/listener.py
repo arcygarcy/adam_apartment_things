@@ -547,34 +547,41 @@ class LitterMonitorService:
                 d_state["notified"] = False
 
         # --- CONDITION 2: LitterHopper Needs More Litter ---
+        # Note: LitterHopper has NO physical sensor inside its reservoir; Whisker infers EMPTY
+        # from dispense heuristics and frequently false-positives for 1 cycle while the globe
+        # bed is still 85-100% OPTIMAL. Only alert when the globe bed itself drops below OPTIMAL.
         hopper_status = snap.get("hopperStatus", "")
         litter_state = snap.get("litterLevelState", "")
-        hist_sig = self.persisted.get("recentHopperHistorySignal") or {}
+        litter_pct = snap.get("litterLevel")
+        bed_is_healthy = litter_state in ("OPTIMAL", "OVERFILL", "GOOD", "HIGH") and (
+            litter_pct is None or litter_pct >= 70
+        )
 
         explicit_hopper_low = any(
             token in hopper_status for token in ("LOW", "EMPTY", "NOT_ENOUGH", "REFILL", "DEPLETED")
-        ) or (
-            hist_sig.get("type") == "low"
-            and (now - parse_iso_ts(hist_sig.get("timestamp", ""))) < 86400
-            and litter_state in ("LOW", "EMPTY", "CRITICAL", "NEEDS_REFILL", "ADD_LITTER", "BELOW_OPTIMAL")
         )
-        globe_litter_depleted = litter_state in ("LOW", "EMPTY", "CRITICAL", "NEEDS_REFILL", "ADD_LITTER")
+        globe_litter_depleted = litter_state in ("LOW", "EMPTY", "CRITICAL", "NEEDS_REFILL", "ADD_LITTER", "REFILL") or (
+            litter_pct is not None and litter_pct < 65
+        )
+
+        # Require actual bed depletion (not just a transient hopperStatus=EMPTY while bed is 90% OPTIMAL)
+        hopper_truly_needs_litter = globe_litter_depleted or (explicit_hopper_low and not bed_is_healthy)
 
         h_state = tracker.setdefault("hopper_low", {"since": None, "notified": False})
-        if explicit_hopper_low or globe_litter_depleted:
+        if hopper_truly_needs_litter:
             if not h_state["since"]:
                 h_state["since"] = now
-            debounce_secs = 60 if explicit_hopper_low else 900  # 15m if inferred from low globe bed
-            detail = "LitterHopper is out of litter — please refill the hopper."
+            debounce_secs = 180 if (explicit_hopper_low and globe_litter_depleted) else 900
+            detail = "LitterHopper is out of litter and globe bed is dropping — please refill."
             if not explicit_hopper_low and globe_litter_depleted:
-                detail = f"Globe litter level is {humanize_code(litter_state)} — LitterHopper likely needs more litter."
+                detail = f"Globe litter bed is {humanize_code(litter_state)} ({litter_pct}%) — LitterHopper needs litter."
             active_banners.append({"key": "hopper_low", "severity": "warning", "title": "LitterHopper Low", "body": detail})
             if not h_state["notified"] and (now - h_state["since"]) >= debounce_secs:
                 h_state["notified"] = True
                 h_state["notifiedAt"] = utc_now_iso()
                 notifications_to_send.append(("litter.exe — Refill LitterHopper", detail, "hopper_low"))
         else:
-            if litter_state in ("OK", "OPTIMAL", "GOOD", "HIGH", "NORMAL", ""):
+            if bed_is_healthy:
                 h_state["since"] = None
                 h_state["notified"] = False
 
