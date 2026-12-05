@@ -10,7 +10,6 @@ if [ ! -d "venv" ]; then
     pip install -r listener/requirements.txt
 else
     source venv/bin/activate
-    pip install -q -r listener/requirements.txt
 fi
 
 exec python3 listener/listener.py

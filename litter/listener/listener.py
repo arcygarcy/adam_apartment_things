@@ -4,10 +4,24 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sys
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlparse
+
+# Force IPv4 resolution inside listener.py to avoid 130s TCP SYN-SENT hangs on unrouted ISP IPv6
+_orig_getaddrinfo = socket.getaddrinfo
+
+
+def _ipv4_only_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    if family == socket.AF_INET6:
+        raise socket.gaierror(socket.EAI_ADDRFAMILY, "IPv6 disabled for Whisker/WebPush client")
+    target_family = socket.AF_INET if family in (0, socket.AF_UNSPEC) else family
+    return [r for r in _orig_getaddrinfo(host, port, target_family, type, proto, flags) if r[0] == socket.AF_INET]
+
+
+socket.getaddrinfo = _ipv4_only_getaddrinfo
 
 from aiohttp import ClientSession, ClientTimeout, web
 from cryptography.hazmat.primitives import serialization
@@ -17,8 +31,11 @@ from pywebpush import WebPushException, webpush
 from pylitterbot import Account
 try:
     from pylitterbot import LitterRobot4
+    from pylitterbot.robot.litterrobot4 import LITTER_ROBOT_4_MODEL, LR4_ENDPOINT
 except ImportError:
     LitterRobot4 = None
+    LITTER_ROBOT_4_MODEL = None
+    LR4_ENDPOINT = "https://lr4.iothings.site/graphql"
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(line_buffering=True)
@@ -367,20 +384,21 @@ class LitterMonitorService:
         visits = self.persisted.setdefault("visits", [])
 
         # Deduplicate visits within +/- 6 minutes that have similar weight (+/- 0.5 lbs)
-        for existing in visits[:30]:
+        for existing in visits[:60]:
             ex_ts = parse_iso_ts(existing.get("timestamp", ""))
             ex_w = float(existing.get("weightLbs", 0))
             if abs(ex_ts - visit_ts) <= 360 and abs(ex_w - weight_lbs) <= 0.5:
-                # Prefer official history timestamp/cat over live transition estimate
-                if source == "history" and existing.get("source") == "live":
+                changed_existing = False
+                if explicit_cat and existing.get("autoMatched", True):
+                    existing["catName"] = explicit_cat
+                    existing["autoMatched"] = False
+                    changed_existing = True
+                if source in ("history", "pet_profile") and existing.get("source") == "live":
                     existing["timestamp"] = timestamp_iso
                     existing["weightLbs"] = weight_lbs
-                    existing["source"] = "history"
-                    if explicit_cat:
-                        existing["catName"] = explicit_cat
-                        existing["autoMatched"] = False
-                    return True
-                return False
+                    existing["source"] = source
+                    changed_existing = True
+                return changed_existing
 
         cats = self.get_active_cats()
         cat_name = explicit_cat or match_cat_by_weight(weight_lbs, cats)
@@ -406,7 +424,7 @@ class LitterMonitorService:
 
         changed = False
 
-        # 1. Refresh registered Whisker pets
+        # 1. Refresh registered Whisker pets & per-pet weight history
         try:
             if hasattr(self.account, "load_pets"):
                 await self.account.load_pets()
@@ -416,11 +434,25 @@ class LitterMonitorService:
                 p_name = getattr(p, "name", None)
                 p_weight = getattr(p, "weight", None)
                 if p_name:
+                    clean_p_name = str(p_name).strip()
                     try:
                         w_val = round(float(p_weight), 2) if p_weight is not None else 0.0
                     except (TypeError, ValueError):
                         w_val = 0.0
-                    cloud_pets.append({"name": str(p_name).strip(), "weightLbs": w_val})
+                    cloud_pets.append({"name": clean_p_name, "weightLbs": w_val})
+
+                    # Ingest per-pet SmartScale weight history directly from Whisker pet profile
+                    w_hist = getattr(p, "weight_history", None) or []
+                    for wm in w_hist:
+                        wm_ts = getattr(wm, "timestamp", None)
+                        wm_w = getattr(wm, "weight", None)
+                        if isinstance(wm_ts, datetime) and wm_w is not None:
+                            if wm_ts.tzinfo is None:
+                                wm_ts = wm_ts.replace(tzinfo=timezone.utc)
+                            wm_iso = wm_ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                            if self.record_visit(wm_iso, float(wm_w), explicit_cat=clean_p_name, source="pet_profile"):
+                                changed = True
+
             if cloud_pets and cloud_pets != self.persisted.get("cloudPets"):
                 self.persisted["cloudPets"] = cloud_pets
                 if not self.persisted.get("customCats"):
@@ -753,24 +785,25 @@ class LitterMonitorService:
         cur_status = snap.get("statusCode")
         self.last_status_code = cur_status
 
-        # Capture live weight readings when a cat finishes visiting / cycling
+        # Capture live weight readings when a cat finishes visiting / cycling (skip initial boot seed)
         cur_weight = snap.get("lastPetWeightLbs")
         if cur_weight and MIN_CAT_WEIGHT_LBS <= cur_weight <= MAX_CAT_WEIGHT_LBS:
-            weight_changed = (
-                self.last_pet_weight_seen is None or abs(cur_weight - self.last_pet_weight_seen) >= 0.05
-            )
-            finished_visit = prev_status in (
-                "CD",
-                "CAT_DETECTED",
-                "CST",
-                "CAT_SENSOR_TIMING",
-                "CCP",
-                "CLEAN_CYCLE",
-            ) and cur_status in ("CCC", "CLEAN_CYCLE_COMPLETE", "RDY", "READY", "CST", "CAT_SENSOR_TIMING")
-
-            if weight_changed or finished_visit:
+            if self.last_pet_weight_seen is None:
                 self.last_pet_weight_seen = cur_weight
-                self.record_visit(utc_now_iso(), cur_weight, source="live")
+            else:
+                weight_changed = abs(cur_weight - self.last_pet_weight_seen) >= 0.05
+                finished_visit = prev_status in (
+                    "CD",
+                    "CAT_DETECTED",
+                    "CST",
+                    "CAT_SENSOR_TIMING",
+                    "CCP",
+                    "CLEAN_CYCLE",
+                ) and cur_status in ("CCC", "CLEAN_CYCLE_COMPLETE", "RDY", "READY", "CST", "CAT_SENSOR_TIMING")
+
+                if weight_changed or finished_visit:
+                    self.last_pet_weight_seen = cur_weight
+                    self.record_visit(utc_now_iso(), cur_weight, source="live")
 
         self.persisted["robotSnapshot"] = snap
         self.evaluate_alerts(snap)
@@ -910,31 +943,44 @@ class LitterMonitorService:
             account = Account()
             try:
                 print("[Whisker] Authenticating with Whisker API...")
-                try:
-                    await account.connect(
-                        username=self.config["WHISKER_EMAIL"].strip(),
-                        password=self.config["WHISKER_PASSWORD"],
-                        load_robots=True,
-                        load_pets=True,
-                        subscribe_for_updates=True,
-                    )
-                except TypeError:
-                    # Fallback for older pylitterbot signatures without load_pets kwarg
-                    await account.connect(
-                        username=self.config["WHISKER_EMAIL"].strip(),
-                        password=self.config["WHISKER_PASSWORD"],
-                        load_robots=True,
-                        subscribe_for_updates=True,
-                    )
+                # Authenticate Cognito session without calling deprecated LR3 REST endpoint (v2.api.whisker)
+                await account.connect(
+                    username=self.config["WHISKER_EMAIL"].strip(),
+                    password=self.config["WHISKER_PASSWORD"],
+                    load_robots=False,
+                    subscribe_for_updates=False,
+                )
 
+                # Query LR4 GraphQL endpoint directly so deprecated LR3 403 does not abort discovery
                 robots = []
-                if LitterRobot4 is not None:
-                    robots = account.get_robots(LitterRobot4)
-                if not robots:
+                if LitterRobot4 is not None and LITTER_ROBOT_4_MODEL is not None:
+                    resp = await account.session.post(
+                        LR4_ENDPOINT,
+                        json={
+                            "query": f"""
+                                query GetLR4($userId: String!) {{
+                                    getLitterRobot4ByUser(userId: $userId) {LITTER_ROBOT_4_MODEL}
+                                }}
+                            """,
+                            "variables": {"userId": account.user_id},
+                        },
+                    )
+                    lr4_rows = ((resp or {}).get("data") or {}).get("getLitterRobot4ByUser") or []
+                    for r_data in lr4_rows:
+                        if isinstance(r_data, dict) and r_data.get(LitterRobot4._data_serial) is not None:
+                            r_obj = LitterRobot4(data=r_data, account=account)
+                            try:
+                                await r_obj.subscribe()
+                            except Exception as sub_err:
+                                print(f"[Whisker] WebSocket subscribe notice (polling remains active): {sub_err}")
+                            account._robots.append(r_obj)
+                            robots.append(r_obj)
+                else:
+                    await account.load_robots(subscribe_for_updates=True)
                     robots = getattr(account, "robots", [])
 
                 if not robots:
-                    raise RuntimeError("Authenticated, but no Litter-Robot found on this Whisker account.")
+                    raise RuntimeError("Authenticated, but no Litter-Robot 4 found on this Whisker account.")
 
                 self.account = account
                 self.robot = robots[0]
