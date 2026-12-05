@@ -1,0 +1,13 @@
+{
+    "WHISKER_EMAIL": "YOUR_WHISKER_EMAIL",
+    "WHISKER_PASSWORD": "YOUR_WHISKER_PASSWORD",
+    "TIMEZONE": "America/Los_Angeles",
+    "VAPID_SUBJECT": "mailto:admin@g-arcy.com",
+    "DRAWER_FULL_THRESHOLD": 95,
+    "CATS": [
+        {
+            "name": "Cat 1",
+            "weightLbs": 10.5
+        }
+    ]
+}

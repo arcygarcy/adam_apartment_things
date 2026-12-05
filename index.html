@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Adam's Apartment Hub</title>
+    <meta name="theme-color" content="#000080">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Apartment Hub">
+    <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <style>
@@ -259,7 +264,7 @@
                 </div>
             </fieldset>
 
-            <fieldset style="margin-bottom: 4px;">
+            <fieldset>
                 <legend>lights.exe — Room Light Controller</legend>
                 <div class="app-row">
                     <div class="app-info">
@@ -272,12 +277,31 @@
                     <a href="lights/" class="btn-launch">Open Lights &rarr;</a>
                 </div>
             </fieldset>
+
+            <fieldset style="margin-bottom: 4px;">
+                <legend>litter.exe — Litter-Robot 4 Monitor</legend>
+                <div class="app-row">
+                    <div class="app-info">
+                        <img src="litter/favicon.png" class="app-icon" alt="">
+                        <div>
+                            <div class="app-title">Litter-Robot 4 Monitor</div>
+                            <div class="app-desc">Cat visit &amp; weight log, waste drawer &amp; LitterHopper gauges, and noise-free push alerts only when something needs attention.</div>
+                        </div>
+                    </div>
+                    <a href="litter/" class="btn-launch">Open Litter &rarr;</a>
+                </div>
+            </fieldset>
         </div>
 
         <div class="status-bar">
-            <div class="status-bar-field">2 Object(s) Online</div>
+            <div class="status-bar-field">3 Object(s) Online</div>
             <div class="status-bar-field"><a href="https://github.com/arcygarcy/adam_apartment_things" target="_blank">GitHub Repo</a></div>
         </div>
     </div>
+    <script>
+        if ('serviceWorker' in navigator && window.isSecureContext) {
+            navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+        }
+    </script>
 </body>
 </html>

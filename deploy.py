@@ -47,13 +47,19 @@ ensure_remote_dir(remote_dir)
 ensure_remote_dir(f"{remote_dir}/printer")
 ensure_remote_dir(f"{remote_dir}/lights")
 ensure_remote_dir(f"{remote_dir}/lights/listener")
+ensure_remote_dir(f"{remote_dir}/litter")
+ensure_remote_dir(f"{remote_dir}/litter/listener")
 
 files_to_upload = [
     ("server.js", f"{remote_dir}/server.js"),
     ("package.json", f"{remote_dir}/package.json"),
     ("index.html", f"{remote_dir}/index.html"),
+    ("manifest.json", f"{remote_dir}/manifest.json"),
+    ("sw.js", f"{remote_dir}/sw.js"),
     ("favicon.png", f"{remote_dir}/favicon.png"),
     ("apple-touch-icon.png", f"{remote_dir}/apple-touch-icon.png"),
+    ("icon-192.png", f"{remote_dir}/icon-192.png"),
+    ("icon-512.png", f"{remote_dir}/icon-512.png"),
     ("CNAME", f"{remote_dir}/CNAME"),
     (os.path.join("printer", "index.html"), f"{remote_dir}/printer/index.html"),
     (os.path.join("printer", "script.js"), f"{remote_dir}/printer/script.js"),
@@ -61,14 +67,28 @@ files_to_upload = [
     (os.path.join("printer", "favicon.png"), f"{remote_dir}/printer/favicon.png"),
     (os.path.join("printer", "apple-touch-icon.png"), f"{remote_dir}/printer/apple-touch-icon.png"),
     (os.path.join("printer", "firebase-config.example.js"), f"{remote_dir}/printer/firebase-config.example.js"),
+    (os.path.join("printer", "firebase-config.js"), f"{remote_dir}/printer/firebase-config.js"),
     (os.path.join("lights", "index.html"), f"{remote_dir}/lights/index.html"),
     (os.path.join("lights", "favicon.png"), f"{remote_dir}/lights/favicon.png"),
     (os.path.join("lights", "apple-touch-icon.png"), f"{remote_dir}/lights/apple-touch-icon.png"),
     (os.path.join("lights", "start_listener.sh"), f"{remote_dir}/lights/start_listener.sh"),
     (os.path.join("lights", "listener", "listener.py"), f"{remote_dir}/lights/listener/listener.py"),
     (os.path.join("lights", "listener", "requirements.txt"), f"{remote_dir}/lights/listener/requirements.txt"),
-    (os.path.join("lights", "listener", "config.example.json"), f"{remote_dir}/lights/listener/config.example.json")
+    (os.path.join("lights", "listener", "config.example.json"), f"{remote_dir}/lights/listener/config.example.json"),
+    (os.path.join("litter", "index.html"), f"{remote_dir}/litter/index.html"),
+    (os.path.join("litter", "favicon.png"), f"{remote_dir}/litter/favicon.png"),
+    (os.path.join("litter", "apple-touch-icon.png"), f"{remote_dir}/litter/apple-touch-icon.png"),
+    (os.path.join("litter", "icon-192.png"), f"{remote_dir}/litter/icon-192.png"),
+    (os.path.join("litter", "start_listener.sh"), f"{remote_dir}/litter/start_listener.sh"),
+    (os.path.join("litter", "listener", "listener.py"), f"{remote_dir}/litter/listener/listener.py"),
+    (os.path.join("litter", "listener", "requirements.txt"), f"{remote_dir}/litter/listener/requirements.txt"),
+    (os.path.join("litter", "listener", "config.example.json"), f"{remote_dir}/litter/listener/config.example.json"),
 ]
+
+# Upload private litter/listener/config.json if present locally (gitignored)
+local_litter_cfg = os.path.join(local_base, "litter", "listener", "config.json")
+if os.path.exists(local_litter_cfg):
+    files_to_upload.append((os.path.join("litter", "listener", "config.json"), f"{remote_dir}/litter/listener/config.json"))
 
 for local_rel, remote_path in files_to_upload:
     local_path = os.path.join(local_base, local_rel)
@@ -85,7 +105,9 @@ print("\nConfiguring daily 4:00 AM reboot, hardware watchdog, and restarting PM2
 cmd = (
     "export PATH=$PATH:/home/pi/.nvm/versions/node/$(ls /home/pi/.nvm/versions/node 2>/dev/null | tail -n 1)/bin; "
     "cd /home/pi/code/adam_apartment_things && "
-    "chmod +x lights/start_listener.sh && "
+    "sed -i 's/\\r$//' lights/start_listener.sh litter/start_listener.sh && "
+    "chmod +x lights/start_listener.sh litter/start_listener.sh && "
+    "([ -f litter/listener/config.json ] || cp litter/listener/config.example.json litter/listener/config.json) && "
     "sudo systemctl disable --now light-listener.service 2>/dev/null || true && "
     "echo '0 4 * * * root /sbin/shutdown -r now' | sudo tee /etc/cron.d/daily-pi-reboot >/dev/null && "
     "sudo chmod 644 /etc/cron.d/daily-pi-reboot && "
@@ -96,9 +118,11 @@ cmd = (
     "(pm2 delete printer 2>/dev/null || true) && "
     "pm2 start server.js --name printer --max-memory-restart 200M --node-args='--max-old-space-size=192' && "
     "pm2 restart lights && "
+    "(pm2 delete litter 2>/dev/null || true) && "
+    "pm2 start litter/start_listener.sh --name litter --max-memory-restart 180M && "
     "pm2 save"
 )
-stdin, stdout, stderr = ssh.exec_command(cmd, timeout=60)
+stdin, stdout, stderr = ssh.exec_command(cmd, timeout=180)
 
 out_text = stdout.read().decode('utf-8', errors='replace')
 err_text = stderr.read().decode('utf-8', errors='replace')

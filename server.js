@@ -35,8 +35,108 @@ function saveOrderCounter(count) {
 let orderCounter = loadOrderCounter();
 console.log(`[Order System] Persistent order counter initialized at Order #${orderCounter}`);
 
-// Serve static monorepo files (Root hub, /printer/, /lights/)
+// Block direct HTTP access to private listener configs, keys, and state files on LAN
+app.use((req, res, next) => {
+    const p = (req.path || '').toLowerCase();
+    if (
+        p.startsWith('/litter/listener') ||
+        p.startsWith('/lights/listener') ||
+        p === '/firebase-config.json' ||
+        p.endsWith('.pem')
+    ) {
+        return res.status(403).json({ error: 'Forbidden' });
+    }
+    next();
+});
+
+// Serve static monorepo files (Root hub, /printer/, /lights/, /litter/)
 app.use(express.static(__dirname));
+
+// --- Litter-Robot 4 Loopback IPC & Cloud State Cache ---
+const LITTER_IPC_BASE = 'http://127.0.0.1:3005';
+let cachedLitterState = null;
+let lastLitterCloudHash = null;
+let lastLitterCloudWriteMs = 0;
+let pushLitterStateToCloud = async () => {};
+
+function computeLitterMeaningfulHash(state) {
+    if (!state || typeof state !== 'object') return '';
+    const robotCopy = Object.assign({}, state.robot || {});
+    delete robotCopy.updatedAt;
+    const copy = Object.assign({}, state, { syncedAt: '', robot: robotCopy });
+    return JSON.stringify(copy);
+}
+
+async function fetchLitterDaemonState() {
+    const res = await fetch(`${LITTER_IPC_BASE}/state`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) throw new Error(`Litter IPC status ${res.status}`);
+    const data = await res.json();
+    cachedLitterState = data;
+    return data;
+}
+
+async function forwardLitterCommand(cmdBody) {
+    const res = await fetch(`${LITTER_IPC_BASE}/cmd`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cmdBody),
+        signal: AbortSignal.timeout(15000)
+    });
+    const data = await res.json();
+    try {
+        const fresh = await fetchLitterDaemonState();
+        await pushLitterStateToCloud(fresh, true);
+    } catch (e) {}
+    return { ok: res.ok, status: res.status, data };
+}
+
+// Loopback-only endpoint called by litter/listener/listener.py whenever state changes
+app.post('/internal/litter-sync', express.json({ limit: '512kb' }), async (req, res) => {
+    const remote = req.ip || req.socket?.remoteAddress || '';
+    if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') {
+        return res.status(403).json({ error: 'Loopback only' });
+    }
+    if (req.body && typeof req.body === 'object') {
+        cachedLitterState = req.body;
+        pushLitterStateToCloud(cachedLitterState, false).catch(() => {});
+    }
+    res.json({ ok: true });
+});
+
+app.get('/api/litter/state', async (req, res) => {
+    try {
+        const fresh = await fetchLitterDaemonState();
+        return res.json(fresh);
+    } catch (err) {
+        if (cachedLitterState) {
+            return res.json(cachedLitterState);
+        }
+        return res.json({
+            setupRequired: true,
+            connected: false,
+            robot: {
+                name: 'Litter-Robot 4',
+                isOnline: false,
+                statusCode: 'STARTING',
+                statusText: 'Litter Listener Starting...'
+            },
+            cats: [],
+            visits: [],
+            activeAlerts: [],
+            subscriberCount: 0,
+            subscriberHashes: []
+        });
+    }
+});
+
+app.post('/api/litter/cmd', express.json({ limit: '128kb' }), async (req, res) => {
+    try {
+        const { status, data } = await forwardLitterCommand(req.body || {});
+        res.status(status).json(data);
+    } catch (err) {
+        res.status(503).json({ success: false, error: 'Litter listener unavailable: ' + err.message });
+    }
+});
 
 app.get('/order-info', (req, res) => {
     res.json({ orderCounter });
@@ -105,18 +205,47 @@ app.post('/print', express.raw({ type: 'application/octet-stream', limit: '10mb'
     }
 });
 
+function loadFirebaseWebConfig() {
+    const webConfigPath = path.join(__dirname, 'firebase-config.json');
+    if (fs.existsSync(webConfigPath)) {
+        return JSON.parse(fs.readFileSync(webConfigPath, 'utf8'));
+    }
+    // Fallback: parse public web config from printer/firebase-config.js if present
+    const printerCfgPath = path.join(__dirname, 'printer', 'firebase-config.js');
+    if (fs.existsSync(printerCfgPath)) {
+        const src = fs.readFileSync(printerCfgPath, 'utf8');
+        const match = src.match(/const\s+firebaseConfig\s*=\s*(\{[\s\S]*?\});/);
+        if (match) {
+            const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+            const parsed = {};
+            for (const k of keys) {
+                const m = match[1].match(new RegExp(`${k}\\s*:\\s*["']([^"']+)["']`));
+                if (m) parsed[k] = m[1];
+            }
+            if (parsed.apiKey && parsed.apiKey !== 'YOUR_API_KEY' && parsed.projectId) {
+                return parsed;
+            }
+        }
+    }
+    return null;
+}
+
 // Optional Firebase Cloud Queue Listener for GitHub Pages mode
 function initFirebaseSubscriber() {
-    const webConfigPath = path.join(__dirname, 'firebase-config.json');
-    if (!fs.existsSync(webConfigPath)) {
-        console.log("ℹ Firebase subscriber not active (firebase-config.json not found). Running in local HTTP mode.");
+    let cfg = null;
+    try {
+        cfg = loadFirebaseWebConfig();
+    } catch (err) {
+        console.error("Error reading Firebase config:", err.message);
+    }
+    if (!cfg) {
+        console.log("ℹ Firebase subscriber not active (no Firebase config found). Running in local HTTP mode.");
         return;
     }
 
     try {
         const { initializeApp } = require('firebase/app');
         const { getFirestore, collection, query, where, getDocs, onSnapshot, deleteDoc, doc, setDoc } = require('firebase/firestore');
-        const cfg = JSON.parse(fs.readFileSync(webConfigPath, 'utf8'));
         const fbApp = initializeApp(cfg);
         const db = getFirestore(fbApp);
 
@@ -170,6 +299,73 @@ function initFirebaseSubscriber() {
         // 60-second fallback poll loop (onSnapshot handles realtime jobs immediately)
         setInterval(() => processPendingJobs(), 60000);
         processPendingJobs();
+
+        // --- Litter-Robot 4 Firestore Sync & Cloud Command Queue ---
+        pushLitterStateToCloud = async (stateObj, force = false) => {
+            if (!stateObj) return;
+            const nowMs = Date.now();
+            const curHash = computeLitterMeaningfulHash(stateObj);
+            if (!force && curHash === lastLitterCloudHash && (nowMs - lastLitterCloudWriteMs) < 900000) {
+                return;
+            }
+            try {
+                await setDoc(doc(db, 'litter_state', 'main'), stateObj);
+                lastLitterCloudHash = curHash;
+                lastLitterCloudWriteMs = nowMs;
+            } catch (err) {
+                console.error("[Litter Cloud Sync] Firestore write notice:", err.message);
+            }
+        };
+
+        let isProcessingLitterJobs = false;
+        const processLitterJobs = async (incomingSnap = null) => {
+            if (isProcessingLitterJobs) return;
+            isProcessingLitterJobs = true;
+            try {
+                const snap = incomingSnap || await getDocs(query(collection(db, 'litter_jobs'), where('status', '==', 'pending')));
+                if (snap && !snap.empty) {
+                    for (const d of snap.docs) {
+                        const raw = d.data() || {};
+                        const cmdPayload = Object.assign({}, raw);
+                        delete cmdPayload.status;
+                        delete cmdPayload.createdAt;
+                        try {
+                            console.log(`[Litter Cloud Queue] Executing action '${cmdPayload.action}' (Doc ID: ${d.id})`);
+                            await forwardLitterCommand(cmdPayload);
+                        } catch (cmdErr) {
+                            console.error(`[Litter Cloud Queue] Command error (${d.id}):`, cmdErr.message);
+                        } finally {
+                            try {
+                                await deleteDoc(doc(db, 'litter_jobs', d.id));
+                            } catch (delErr) {}
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error("[Litter Cloud Queue] Worker notice:", e.message);
+            } finally {
+                isProcessingLitterJobs = false;
+            }
+        };
+
+        onSnapshot(query(collection(db, 'litter_jobs'), where('status', '==', 'pending')), async (snap) => {
+            if (snap && !snap.empty) {
+                await processLitterJobs(snap);
+            }
+        }, (err) => {
+            console.error("Firestore litter_jobs onSnapshot warning:", err.message);
+        });
+
+        setInterval(() => processLitterJobs(), 60000);
+        processLitterJobs();
+
+        // Initial pull from litter daemon if already running
+        setTimeout(async () => {
+            try {
+                const initial = await fetchLitterDaemonState();
+                await pushLitterStateToCloud(initial, true);
+            } catch (e) {}
+        }, 3000);
 
     } catch (e) {
         console.error("Failed to initialize firebase SDK:", e.message);

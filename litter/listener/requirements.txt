@@ -1,0 +1,2 @@
+pylitterbot>=2024.2.0
+pywebpush>=2.0.0

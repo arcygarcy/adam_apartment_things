@@ -11,24 +11,26 @@
 
 | Section | Area | Summary | Key Files |
 | :--- | :--- | :--- | :--- |
-| [1. Monorepo & Raspberry Pi Deployment Architecture](#1-monorepo--raspberry-pi-deployment-architecture) | Infrastructure / Pi | Dual-mode hosting (GitHub Pages + local Express server on Raspberry Pi `192.168.4.50`), PM2 services (`lights` & `printer`), daily 4:00 AM reboot, and dual-NIC ARP sysctls. | `deploy.py`, `server.js`, `index.html` |
+| [1. Monorepo & Raspberry Pi Deployment Architecture](#1-monorepo--raspberry-pi-deployment-architecture) | Infrastructure / Pi | Dual-mode hosting (GitHub Pages + local Express server on Raspberry Pi `192.168.4.50`), PM2 services (`lights`, `printer`, & `litter`), daily 4:00 AM reboot, and dual-NIC ARP sysctls. | `deploy.py`, `server.js`, `index.html`, `manifest.json`, `sw.js` |
 | [2. Tuya v3.5 Bulb Communication & Reliability](#2-tuya-v35-bulb-communication--reliability) | Lights (`listener.py`) | Single-socket-at-a-time constraint on port 6668, 350ms per-bulb socket cooldowns, 80ms group stagger, latest-command-wins superseding, in-memory DPS caching, and auto-IP discovery. | `lights/listener/listener.py` |
 | [3. Smooth Color & Brightness Transitions](#3-smooth-color--brightness-transitions) | Lights (`listener.py`) | 5-step HSV/brightness interpolation over a single persistent TCP connection (`set_socketPersistent(True)`) per command, interruptible mid-fade. | `lights/listener/listener.py` |
 | [4. Pure White Mode & Grayscale White-LED Routing](#4-pure-white-mode--grayscale-white-led-routing) | Lights (`listener.py`, `lights/index.html`) | Dedicated White LEDs (`DP 21 = 'white'`) for both Warm Daylight (`DP 23 = 300`) and Pure White (`DP 23 = 1000`), plus automatic routing of all grayscale hex colors (`s <= 8%`) to the White LEDs instead of RGB. | `lights/listener/listener.py`, `lights/index.html` |
-| [5. Windows 98 UI Styling & Clean Chrome](#5-windows-98-ui-styling--clean-chrome) | Frontend UI | Classic Windows 98 SE beveled dialog aesthetic across Hub, Lights, and Printer pages; no protocol/version clutter in the menu bars. | `index.html`, `lights/index.html`, `printer/index.html`, `printer/style.css` |
+| [5. Windows 98 UI Styling & Clean Chrome](#5-windows-98-ui-styling--clean-chrome) | Frontend UI | Classic Windows 98 SE beveled dialog aesthetic across Hub, Lights, Printer, and Litter pages; no protocol/version clutter in the menu bars. | `index.html`, `lights/index.html`, `printer/index.html`, `litter/index.html` |
+| [6. Litter-Robot 4 Monitor, Strict Alert Engine & Web Push](#6-litter-robot-4-monitor-strict-alert-engine--web-push) | Litter (`litter/`) | `pylitterbot` PM2 daemon tracking cat visits/weights and LitterHopper/drawer telemetry, strict 3-condition debounced alert state machine, and native VAPID Web Push via `g-arcy.com` PWA. | `litter/listener/listener.py`, `litter/index.html`, `server.js`, `sw.js`, `manifest.json` |
 
 ---
 
 ## Detailed Decision Entries
 
 ### 1. Monorepo & Raspberry Pi Deployment Architecture
-- **Updated:** 2026-11-16
-- **Files:** `deploy.py`, `server.js`, `index.html`, `lights/start_listener.sh`
+- **Updated:** 2026-12-04
+- **Files:** `deploy.py`, `server.js`, `index.html`, `lights/start_listener.sh`, `litter/start_listener.sh`
 - **Context & Decision:**
-  - This repository powers **Adam's Apartment Hub**, which is served statically on GitHub Pages (`g-arcy.com`) and locally via Express (`server.js` on port `3000`) on a Raspberry Pi (`192.168.4.50` / `192.168.4.51`).
-  - Two long-running services are managed by **PM2** on the Raspberry Pi:
-    1. `printer` (`server.js`): Handles 80mm USB thermal receipt printing (`/dev/usb/lp0` with WebUSB fallback) via both local HTTP `POST /print` and a Firebase Firestore cloud queue (`print_jobs`).
+  - This repository powers **Adam's Apartment Hub**, which is served statically as an installable PWA on GitHub Pages (`g-arcy.com`) and locally via Express (`server.js` on port `3000`) on a Raspberry Pi (`192.168.4.50` / `192.168.4.51`).
+  - Three long-running services are managed by **PM2** on the Raspberry Pi:
+    1. `printer` (`server.js`): Handles 80mm USB thermal receipt printing (`/dev/usb/lp0` with WebUSB fallback), local HTTP routes (`/print`, `/api/litter/*`), and the Firebase Firestore cloud bridges (`print_jobs`, `litter_jobs`, `litter_state/main`). Blocks direct LAN static file access to private listener configs/keys (`/litter/listener/*`, `/lights/listener/*`, `*.pem`).
     2. `lights` (`lights/listener/listener.py`): Subscribes to HiveMQ MQTT (`adam/lights/candle_controller/cmd`), controls the 3 local Tuya smart candle bulbs over LAN TCP port `6668`, publishes status to `adam/lights/candle_controller/status`, and runs the daily schedule (turns ON 1 hour before the monthly earliest sunset; turns OFF at 2:30 AM).
+    3. `litter` (`litter/listener/listener.py`): Connects to Whisker's API via `pylitterbot` to log cat visits/weights, monitor waste drawer and LitterHopper levels, expose loopback IPC (`127.0.0.1:3005`) to `server.js`, and send native VAPID Web Push alerts strictly on actionable conditions.
   - **Pi Stability & Dual-NIC Networking:**
     - `deploy.py` configures a daily `4:00 AM` cron reboot (`/etc/cron.d/daily-pi-reboot`) and a 15-second systemd hardware watchdog.
     - Because the Raspberry Pi has both `eth0` (`192.168.4.51`) and `wlan0` (`192.168.4.50`) active on the same `192.168.4.0/24` subnet, `deploy.py` sets `/etc/sysctl.d/99-dual-nic-arp.conf` (`arp_ignore=1`, `arp_announce=2`, `rp_filter=2`) to prevent ARP flux with the 2.4GHz Wi-Fi bulbs.
@@ -82,8 +84,26 @@
 ---
 
 ### 5. Windows 98 UI Styling & Clean Chrome
-- **Updated:** 2026-11-16
-- **Files:** `index.html`, `lights/index.html`, `printer/index.html`, `printer/style.css`
+- **Updated:** 2026-12-04
+- **Files:** `index.html`, `lights/index.html`, `printer/index.html`, `printer/style.css`, `litter/index.html`
 - **Context & Decision:**
-  - All pages use a cohesive Windows 98 SE retro desktop aesthetic (beveled 3D borders, Tahoma/MS Sans Serif typography, classic title bars, and sunken status monitors).
+  - All pages use a cohesive Windows 98 SE retro desktop aesthetic (beveled 3D borders, Tahoma/MS Sans Serif typography, classic title bars, segmented progress gauges, and sunken status monitors).
   - Keep the UI chrome clean and focused on user controls—do not display technical protocol version strings (such as `Tuya Local Control v3.5`) in the menu bar.
+
+---
+
+### 6. Litter-Robot 4 Monitor, Strict Alert Engine & Web Push
+- **Updated:** 2026-12-04
+- **Files:** `litter/listener/listener.py`, `litter/start_listener.sh`, `litter/index.html`, `server.js`, `manifest.json`, `sw.js`
+- **Context & Problem:**
+  - The official Whisker mobile app generates noisy notifications for routine clean cycles and has a cluttered UI, whereas replacing the LR4's onboard ESP32 firmware requires scraping PCB conformal coating and risks incomplete support for newer **LitterHopper** telemetry.
+- **Decision & Implementation:**
+  - **Raspberry Pi `pylitterbot` Daemon (`litter` PM2 service):** Leaves the LR4 hardware/firmware untouched so SmartScale weight readings and LitterHopper telemetry work natively while allowing the Whisker phone app to be deleted or silenced.
+  - **Visit & Weight Log with Auto-Matching:** Captures weight events (`2.5–30.0 lbs`) from both Whisker activity history and live cycle transitions, deduplicates within `±6 min`, persists up to 300 visits on disk (`litter/listener/state.json`), and matches weights to cat profiles (auto-loaded from Whisker `account.pets` or overridden inline via `Cat Profiles...` in `litter.exe`).
+  - **Strict 3-Condition Alert State Machine (Zero Routine Spam):**
+    - Routine visits, weight recordings, and clean cycles **never** send notifications.
+    - Alerts fire **only** on: (1) **Waste Drawer Full** (`60s` debounce, resets below `65%`), (2) **LitterHopper Low / Needs Litter** (`60s` explicit / `15m` low-bed debounce, resets once optimal), and (3) **Genuine Hardware Faults** (`3m` pinch/torque/hopper-motor fault, `10m` bonnet removed, `15m` stuck mid-cycle so curious cats peeking in never false-alarm, `90m` offline).
+    - Alert state is persisted in `state.json` so the daily `4:00 AM` Raspberry Pi reboot never re-sends active alerts.
+  - **Native Web Push Without Public Inbound Ports:**
+    - `listener.py` auto-generates a persistent ECDSA P-256 VAPID keypair (`vapid_private.pem` + `vapid_keys.json`) on first boot and exposes only `vapidPublicKey` and 12-char SHA-256 endpoint hashes in `litter_state/main`.
+    - Adding `https://g-arcy.com/` to a phone's Home Screen registers `sw.js` + `manifest.json`; subscribing queues the encrypted push endpoint through `litter_jobs` (immediately deleted from Firestore once saved to local `subscriptions.json` on the Pi), and the Pi dispatches outbound HTTPS RFC 8291/8292 Web Push notifications directly via `pywebpush`.

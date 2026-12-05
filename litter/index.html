@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Litter-Robot 4 Monitor</title>
+    <meta name="theme-color" content="#000080">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Apartment Hub">
+    <link rel="manifest" href="../manifest.json">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <style>
+        :root {
+            --win-teal: #008080;
+            --win-gray: #c0c0c0;
+            --win-dark: #808080;
+            --win-darker: #0a0a0a;
+            --win-light: #dfdfdf;
+            --win-white: #ffffff;
+            --win-navy: #000080;
+            --win-blue: #1084d0;
+            --win-text: #000000;
+            --win-yellow: #ffffe1;
+            --bevel-raised: inset -1px -1px #0a0a0a, inset 1px 1px #ffffff, inset -2px -2px #808080, inset 2px 2px #dfdfdf;
+            --bevel-sunken: inset -1px -1px #ffffff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a;
+            --bevel-pressed: inset 1px 1px #0a0a0a, inset -1px -1px #ffffff, inset 2px 2px #808080, inset -2px -2px #dfdfdf;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: "Tahoma", "MS Sans Serif", "Segoe UI", Geneva, sans-serif;
+            font-size: 12px;
+            background-color: var(--win-teal);
+            color: var(--win-text);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        .window {
+            width: 100%;
+            max-width: 540px;
+            background: var(--win-gray);
+            box-shadow: var(--bevel-raised), 4px 4px 0px rgba(0, 0, 0, 0.35);
+            padding: 3px;
+        }
+
+        .title-bar {
+            background: linear-gradient(90deg, var(--win-navy), var(--win-blue));
+            padding: 3px 4px 3px 6px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: var(--win-white);
+            font-weight: bold;
+            font-size: 12px;
+            letter-spacing: 0.2px;
+            user-select: none;
+        }
+
+        .title-bar-text {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .title-bar-controls {
+            display: flex;
+            gap: 2px;
+        }
+
+        .title-btn {
+            width: 16px;
+            height: 14px;
+            background: var(--win-gray);
+            box-shadow: var(--bevel-raised);
+            border: none;
+            color: var(--win-text);
+            font-family: "Tahoma", sans-serif;
+            font-size: 9px;
+            font-weight: bold;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            text-decoration: none;
+            padding: 0;
+        }
+
+        .title-btn:active {
+            box-shadow: var(--bevel-pressed);
+        }
+
+        .menu-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 4px 6px;
+            border-bottom: 1px solid var(--win-dark);
+            box-shadow: 0 1px 0 var(--win-white);
+            margin-bottom: 6px;
+        }
+
+        .hub-link {
+            color: var(--win-text);
+            text-decoration: none;
+            font-size: 11px;
+            padding: 2px 6px;
+            background: var(--win-gray);
+            box-shadow: var(--bevel-raised);
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .hub-link:active, .btn:active {
+            box-shadow: var(--bevel-pressed);
+            transform: translate(1px, 1px);
+        }
+
+        .window-body {
+            padding: 6px 8px 8px;
+        }
+
+        fieldset {
+            border: 2px groove #f0f0f0;
+            padding: 9px 10px;
+            margin-bottom: 9px;
+        }
+
+        legend {
+            background: var(--win-gray);
+            padding: 0 6px;
+            font-size: 11px;
+            font-weight: bold;
+            margin-left: 6px;
+        }
+
+        .btn {
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: bold;
+            padding: 5px 10px;
+            background: var(--win-gray);
+            color: var(--win-text);
+            border: none;
+            box-shadow: var(--bevel-raised);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+
+        .btn:disabled {
+            color: var(--win-dark);
+            text-shadow: 1px 1px 0 var(--win-white);
+            cursor: default;
+            transform: none;
+        }
+
+        .btn-primary {
+            outline: 1px solid var(--win-darker);
+            outline-offset: -4px;
+        }
+
+        /* Alert Banner */
+        .alert-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 9px;
+        }
+
+        .alert-banner {
+            background: var(--win-yellow);
+            box-shadow: var(--bevel-sunken);
+            padding: 8px 10px;
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            line-height: 1.35;
+        }
+
+        .alert-banner.critical {
+            background: #ffe4e1;
+        }
+
+        .alert-icon {
+            font-size: 15px;
+            line-height: 1;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        .alert-title {
+            font-weight: bold;
+            color: #800000;
+            margin-bottom: 1px;
+        }
+
+        /* Status Monitor */
+        .monitor-well {
+            background: #000000;
+            box-shadow: var(--bevel-sunken);
+            padding: 9px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .monitor-left {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            min-width: 0;
+        }
+
+        .led-dot {
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            background: #00ff00;
+            box-shadow: 0 0 6px #00ff00;
+            flex-shrink: 0;
+        }
+
+        .led-dot.blue {
+            background: #00bfff;
+            box-shadow: 0 0 6px #00bfff;
+        }
+
+        .led-dot.warn {
+            background: #ffcc00;
+            box-shadow: 0 0 6px #ffcc00;
+        }
+
+        .led-dot.error {
+            background: #ff3333;
+            box-shadow: 0 0 6px #ff3333;
+        }
+
+        .led-dot.off {
+            background: #555555;
+            box-shadow: none;
+        }
+
+        .monitor-status {
+            color: #00ff00;
+            font-family: "Courier New", Courier, monospace;
+            font-weight: bold;
+            font-size: 13px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .monitor-sub {
+            color: #a0a0a0;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+
+        /* Win98 Progress Gauges */
+        .gauges-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        @media (max-width: 460px) {
+            .gauges-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .gauge-box {
+            padding: 2px 0;
+        }
+
+        .gauge-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            margin-bottom: 3px;
+        }
+
+        .gauge-label {
+            font-weight: bold;
+        }
+
+        .win98-bar {
+            height: 16px;
+            background: var(--win-white);
+            box-shadow: var(--bevel-sunken);
+            padding: 2px;
+            display: flex;
+            gap: 2px;
+            overflow: hidden;
+        }
+
+        .win98-segment {
+            flex: 1;
+            background: transparent;
+        }
+
+        .win98-segment.filled {
+            background: var(--win-navy);
+        }
+
+        .win98-segment.filled.warn {
+            background: #c87000;
+        }
+
+        .win98-segment.filled.danger {
+            background: #b00000;
+        }
+
+        .win98-segment.filled.good {
+            background: #008000;
+        }
+
+        .controls-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        /* Cat Summary Badges & Filter */
+        .cats-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 7px;
+        }
+
+        .cat-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+
+        .cat-pill {
+            font-family: inherit;
+            font-size: 11px;
+            padding: 3px 8px;
+            background: var(--win-gray);
+            box-shadow: var(--bevel-raised);
+            border: none;
+            cursor: pointer;
+        }
+
+        .cat-pill.active {
+            box-shadow: var(--bevel-pressed);
+            background: #d8d8d8;
+            font-weight: bold;
+        }
+
+        .cat-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .cat-card {
+            background: #dcdcdc;
+            box-shadow: var(--bevel-sunken);
+            padding: 6px 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .cat-card-name {
+            font-weight: bold;
+            font-size: 12px;
+            color: var(--win-navy);
+        }
+
+        .cat-card-sub {
+            font-size: 10px;
+            color: #444444;
+        }
+
+        .cat-card-weight {
+            font-weight: bold;
+            font-size: 13px;
+        }
+
+        /* Win98 ListView Visit Table */
+        .listview-well {
+            background: var(--win-white);
+            box-shadow: var(--bevel-sunken);
+            max-height: 245px;
+            overflow-y: auto;
+        }
+
+        table.listview {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11px;
+        }
+
+        table.listview thead th {
+            position: sticky;
+            top: 0;
+            background: var(--win-gray);
+            box-shadow: var(--bevel-raised);
+            text-align: left;
+            padding: 4px 8px;
+            font-weight: bold;
+            user-select: none;
+            z-index: 1;
+        }
+
+        table.listview tbody tr:nth-child(even) {
+            background: #f5f5f5;
+        }
+
+        table.listview tbody tr:hover {
+            background: var(--win-navy);
+            color: var(--win-white);
+        }
+
+        table.listview td {
+            padding: 4px 8px;
+            border-bottom: 1px dotted #d8d8d8;
+            white-space: nowrap;
+        }
+
+        .empty-log {
+            padding: 18px 12px;
+            text-align: center;
+            color: #555555;
+            font-size: 11px;
+        }
+
+        /* Inline Cat Profile Editor */
+        .editor-box {
+            background: #d6d6d6;
+            box-shadow: var(--bevel-sunken);
+            padding: 8px;
+            margin-bottom: 8px;
+            display: none;
+        }
+
+        .editor-row {
+            display: grid;
+            grid-template-columns: 1fr 90px auto;
+            gap: 5px;
+            margin-bottom: 5px;
+            align-items: center;
+        }
+
+        .win98-input {
+            font-family: inherit;
+            font-size: 11px;
+            padding: 3px 5px;
+            background: var(--win-white);
+            border: none;
+            box-shadow: var(--bevel-sunken);
+            width: 100%;
+        }
+
+        /* Alerts Section */
+        .push-desc {
+            font-size: 11px;
+            color: #222222;
+            line-height: 1.35;
+            margin-bottom: 7px;
+        }
+
+        .ios-hint {
+            background: var(--win-yellow);
+            box-shadow: var(--bevel-sunken);
+            padding: 6px 8px;
+            font-size: 11px;
+            margin-bottom: 7px;
+            display: none;
+        }
+
+        .push-status-line {
+            font-size: 11px;
+            margin-top: 6px;
+            color: #333333;
+        }
+
+        .status-bar {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 3px;
+            margin-top: 2px;
+            padding: 2px 2px 1px;
+        }
+
+        .status-bar-field {
+            box-shadow: inset -1px -1px #dfdfdf, inset 1px 1px #808080;
+            padding: 3px 6px;
+            font-size: 11px;
+            color: var(--win-text);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    </style>
+</head>
+<body>
+    <div class="window">
+        <div class="title-bar">
+            <div class="title-bar-text">
+                <img src="favicon.png" width="16" height="16" style="image-rendering: pixelated; display: block;" alt="">
+                <span>litter.exe - Litter-Robot 4 Monitor</span>
+            </div>
+            <div class="title-bar-controls">
+                <button class="title-btn" type="button" aria-label="Minimize">_</button>
+                <button class="title-btn" type="button" aria-label="Maximize">□</button>
+                <a href="../" class="title-btn" title="Back to Hub" aria-label="Close">✕</a>
+            </div>
+        </div>
+
+        <div class="menu-bar">
+            <a href="../" class="hub-link">&larr; Back to Hub</a>
+            <button type="button" class="hub-link" onclick="sendAction('refresh')" id="refreshBtn">&#x21bb; Refresh</button>
+        </div>
+
+        <div class="window-body">
+            <!-- Dynamic Warning Banners (Hidden when nominal) -->
+            <div id="alertStack" class="alert-stack" style="display: none;"></div>
+
+            <!-- 1. Robot Status & Levels -->
+            <fieldset>
+                <legend>Robot Status &amp; Levels</legend>
+                <div class="monitor-well">
+                    <div class="monitor-left">
+                        <div id="statusLed" class="led-dot off"></div>
+                        <div id="statusText" class="monitor-status">CONNECTING...</div>
+                    </div>
+                    <div id="cycleCounter" class="monitor-sub"></div>
+                </div>
+
+                <div class="gauges-grid">
+                    <div class="gauge-box">
+                        <div class="gauge-header">
+                            <span class="gauge-label">Waste Drawer:</span>
+                            <span id="drawerLabel">--</span>
+                        </div>
+                        <div id="drawerBar" class="win98-bar"></div>
+                    </div>
+                    <div class="gauge-box">
+                        <div class="gauge-header">
+                            <span class="gauge-label">LitterHopper &amp; Bed:</span>
+                            <span id="hopperLabel">--</span>
+                        </div>
+                        <div id="hopperBar" class="win98-bar"></div>
+                    </div>
+                </div>
+
+                <div class="controls-row">
+                    <button type="button" class="btn" onclick="sendAction('clean_cycle')" id="cleanBtn">Run Clean Cycle</button>
+                    <button type="button" class="btn" onclick="sendAction('reset')" id="resetBtn" title="Reset waste drawer gauge after emptying">Reset Drawer Gauge</button>
+                </div>
+            </fieldset>
+
+            <!-- 2. Cat Visit & Weight Log -->
+            <fieldset>
+                <legend>Visitor &amp; Weight Log</legend>
+
+                <div id="catCards" class="cat-cards" style="display: none;"></div>
+
+                <div class="cats-toolbar">
+                    <div id="catFilterPills" class="cat-pills">
+                        <button type="button" class="cat-pill active" onclick="setCatFilter('ALL')">All Visits</button>
+                    </div>
+                    <button type="button" class="btn" onclick="toggleCatEditor()" id="editCatsBtn">Cat Profiles...</button>
+                </div>
+
+                <div id="catEditor" class="editor-box">
+                    <div style="font-size: 11px; margin-bottom: 6px;">
+                        <strong>Match Visits by Weight:</strong> Enter your cats' names and typical weights (lbs) so visits are tagged automatically.
+                    </div>
+                    <div id="catEditorRows"></div>
+                    <div style="display: flex; justify-content: space-between; margin-top: 6px; gap: 6px;">
+                        <button type="button" class="btn" onclick="addCatEditorRow('', '')">+ Add Cat</button>
+                        <div style="display: flex; gap: 5px;">
+                            <button type="button" class="btn" onclick="toggleCatEditor(false)">Cancel</button>
+                            <button type="button" class="btn btn-primary" onclick="saveCatProfiles()">Save Profiles</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="listview-well">
+                    <table class="listview">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Visitor</th>
+                                <th style="text-align: right;">Weight</th>
+                            </tr>
+                        </thead>
+                        <tbody id="visitsTableBody">
+                            <tr>
+                                <td colspan="3" class="empty-log">Waiting for visit history...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </fieldset>
+
+            <!-- 3. Critical Alerts Only -->
+            <fieldset style="margin-bottom: 4px;">
+                <legend>Critical Alerts Only (Phone Push)</legend>
+                <div class="push-desc">
+                    Silent during normal use. Sends a notification <strong>only</strong> if the waste drawer is full, the LitterHopper needs litter, or something is genuinely stuck/faulted.
+                </div>
+                <div id="iosInstallHint" class="ios-hint">
+                    <strong>iPhone Setup:</strong> Tap Safari's <strong>Share</strong> button &rarr; <strong>Add to Home Screen</strong>, then open Apartment Hub from your Home Screen to enable push alerts.
+                </div>
+                <div class="controls-row">
+                    <button type="button" class="btn btn-primary" id="pushToggleBtn" onclick="togglePushSubscription()">Enable Alerts on This Device</button>
+                    <button type="button" class="btn" id="testPushBtn" onclick="sendTestPush()" style="display: none;">Send Test Alert</button>
+                </div>
+                <div id="pushStatusText" class="push-status-line">Checking notification status...</div>
+            </fieldset>
+        </div>
+
+        <div class="status-bar">
+            <div id="lastSyncedField" class="status-bar-field">Waiting for sync...</div>
+            <div id="connModeField" class="status-bar-field">CONNECTING...</div>
+        </div>
+    </div>
+
+    <!-- Reuse existing Firebase SDK & project config -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+    <script src="../printer/firebase-config.js"></script>
+    <script>
+        const SEGMENTS_COUNT = 12;
+        const isLocalLan = (
+            window.location.hostname === 'localhost' ||
+            window.location.hostname === '127.0.0.1' ||
+            window.location.hostname.startsWith('192.168.') ||
+            window.location.hostname.startsWith('10.')
+        );
+
+        let appState = null;
+        let selectedCatFilter = 'ALL';
+        let swRegistration = null;
+        let localEndpointHash = null;
+        let isThisDeviceSubscribed = false;
+
+        function initBars() {
+            ['drawerBar', 'hopperBar'].forEach((id) => {
+                const el = document.getElementById(id);
+                el.innerHTML = '';
+                for (let i = 0; i < SEGMENTS_COUNT; i++) {
+                    const seg = document.createElement('div');
+                    seg.className = 'win98-segment';
+                    el.appendChild(seg);
+                }
+            });
+        }
+
+        function setBarSegments(barId, pct, tone) {
+            const el = document.getElementById(barId);
+            if (!el) return;
+            const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+            const filledCount = clamped === 0 ? 0 : Math.max(1, Math.round((clamped / 100) * SEGMENTS_COUNT));
+            const segs = el.querySelectorAll('.win98-segment');
+            segs.forEach((seg, idx) => {
+                seg.className = 'win98-segment' + (idx < filledCount ? ` filled ${tone || ''}` : '');
+            });
+        }
+
+        function urlBase64ToUint8Array(base64String) {
+            const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+            const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+            const rawData = window.atob(base64);
+            const outputArray = new Uint8Array(rawData.length);
+            for (let i = 0; i < rawData.length; ++i) {
+                outputArray[i] = rawData.charCodeAt(i);
+            }
+            return outputArray;
+        }
+
+        async function sha256Short(str) {
+            if (!window.crypto || !window.crypto.subtle) return null;
+            const buf = new TextEncoder().encode(str || '');
+            const digest = await window.crypto.subtle.digest('SHA-256', buf);
+            return Array.from(new Uint8Array(digest))
+                .map((b) => b.toString(16).padStart(2, '0'))
+                .join('')
+                .slice(0, 12);
+        }
+
+        function formatVisitTime(isoStr) {
+            if (!isoStr) return '--';
+            const d = new Date(isoStr);
+            if (isNaN(d.getTime())) return isoStr;
+            const now = new Date();
+            const isToday = d.toDateString() === now.toDateString();
+            const yesterday = new Date(now);
+            yesterday.setDate(now.getDate() - 1);
+            const isYesterday = d.toDateString() === yesterday.toDateString();
+
+            const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            if (isToday) return `Today, ${timePart}`;
+            if (isYesterday) return `Yesterday, ${timePart}`;
+            const datePart = d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+            return `${datePart}, ${timePart}`;
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function renderState(state) {
+            if (!state) return;
+            appState = state;
+            const robot = state.robot || {};
+            const alerts = Array.isArray(state.activeAlerts) ? state.activeAlerts : [];
+
+            // 1. Alert banners
+            const alertStack = document.getElementById('alertStack');
+            const banners = [];
+            if (state.setupRequired) {
+                banners.push({
+                    critical: false,
+                    icon: 'ℹ️',
+                    title: 'Whisker Account Setup Needed',
+                    body: 'Add WHISKER_EMAIL and WHISKER_PASSWORD to litter/listener/config.json on your Raspberry Pi.'
+                });
+            }
+            alerts.forEach((a) => {
+                banners.push({
+                    critical: a.severity === 'critical',
+                    icon: a.severity === 'critical' ? '⛔' : '⚠️',
+                    title: a.title || 'Attention Needed',
+                    body: a.body || ''
+                });
+            });
+            if (banners.length > 0) {
+                alertStack.style.display = 'flex';
+                alertStack.innerHTML = banners.map((b) => `
+                    <div class="alert-banner ${b.critical ? 'critical' : ''}">
+                        <span class="alert-icon">${b.icon}</span>
+                        <div>
+                            <div class="alert-title">${escapeHtml(b.title)}</div>
+                            <div>${escapeHtml(b.body)}</div>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                alertStack.style.display = 'none';
+                alertStack.innerHTML = '';
+            }
+
+            // 2. Monitor display
+            const led = document.getElementById('statusLed');
+            const statusEl = document.getElementById('statusText');
+            const cycleEl = document.getElementById('cycleCounter');
+            const code = String(robot.statusCode || '').toUpperCase();
+
+            statusEl.textContent = (robot.statusText || code || 'UNKNOWN').toUpperCase();
+            cycleEl.textContent = robot.cycleCount != null ? `${robot.cycleCount} CYCLES` : '';
+
+            led.className = 'led-dot';
+            if (state.setupRequired || !robot.isOnline) {
+                led.classList.add('off');
+                statusEl.style.color = '#aaaaaa';
+            } else if (alerts.some((a) => a.severity === 'critical')) {
+                led.classList.add('error');
+                statusEl.style.color = '#ff5555';
+            } else if (alerts.length > 0) {
+                led.classList.add('warn');
+                statusEl.style.color = '#ffcc00';
+            } else if (code.includes('CLEAN') || code === 'CCP' || code === 'CST' || code === 'CD') {
+                led.classList.add('blue');
+                statusEl.style.color = '#40c8ff';
+            } else {
+                statusEl.style.color = '#00ff00';
+            }
+
+            // 3. Waste Drawer Gauge
+            const drawerPct = robot.wasteDrawerLevel;
+            const drawerFull = Boolean(robot.isWasteDrawerFull) || (drawerPct != null && drawerPct >= 95);
+            const drawerLabel = document.getElementById('drawerLabel');
+            if (drawerPct != null) {
+                drawerLabel.textContent = drawerFull ? `${drawerPct}% (FULL)` : `${drawerPct}%`;
+                const tone = drawerFull ? 'danger' : (drawerPct >= 75 ? 'warn' : '');
+                setBarSegments('drawerBar', drawerPct, tone);
+            } else {
+                drawerLabel.textContent = drawerFull ? 'FULL' : '--';
+                setBarSegments('drawerBar', drawerFull ? 100 : 0, drawerFull ? 'danger' : '');
+            }
+
+            // 4. LitterHopper & Bed Gauge
+            const hopperStatus = String(robot.hopperStatus || '').toUpperCase();
+            const litterState = String(robot.litterLevelState || '').toUpperCase();
+            const hopperLow = alerts.some((a) => a.key === 'hopper_low');
+            const hopperFault = Boolean(robot.hopperFault) || hopperStatus.includes('FAULT');
+            const hopperLabel = document.getElementById('hopperLabel');
+
+            let hopperPct = robot.litterLevel != null ? robot.litterLevel : 100;
+            if (hopperFault) {
+                hopperLabel.textContent = 'FAULT';
+                setBarSegments('hopperBar', 100, 'danger');
+            } else if (hopperLow) {
+                hopperLabel.textContent = 'REFILL NEEDED';
+                setBarSegments('hopperBar', 20, 'warn');
+            } else if (hopperStatus.includes('DISABLED')) {
+                hopperLabel.textContent = litterState ? `Bed ${litterState}` : 'Hopper Off';
+                setBarSegments('hopperBar', robot.litterLevel != null ? hopperPct : 75, '');
+            } else if (robot.isOnline) {
+                hopperLabel.textContent = 'Hopper OK';
+                setBarSegments('hopperBar', robot.litterLevel != null ? Math.max(hopperPct, 75) : 100, 'good');
+            } else {
+                hopperLabel.textContent = '--';
+                setBarSegments('hopperBar', 0, '');
+            }
+
+            // 5. Cat Summary Cards + Filter Pills + Visit Log
+            renderVisitsAndCats(state);
+
+            // 6. Sync footer & Push state
+            if (state.syncedAt) {
+                const syncDate = new Date(state.syncedAt);
+                document.getElementById('lastSyncedField').textContent =
+                    'Updated ' + syncDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            }
+            refreshPushUiState();
+        }
+
+        function renderVisitsAndCats(state) {
+            const visits = Array.isArray(state.visits) ? state.visits : [];
+            const configuredCats = Array.isArray(state.cats) ? state.cats : [];
+            const nowStr = new Date().toDateString();
+
+            // Discover unique cat names across configured profiles and visit logs
+            const catNames = [];
+            configuredCats.forEach((c) => {
+                if (c.name && !catNames.includes(c.name)) catNames.push(c.name);
+            });
+            visits.forEach((v) => {
+                if (v.catName && v.catName !== 'Cat' && v.catName !== 'Unmatched' && !catNames.includes(v.catName)) {
+                    catNames.push(v.catName);
+                }
+            });
+
+            // Render summary cards per cat
+            const catCardsEl = document.getElementById('catCards');
+            if (catNames.length > 0) {
+                catCardsEl.style.display = 'grid';
+                catCardsEl.innerHTML = catNames.map((name) => {
+                    const catVisits = visits.filter((v) => v.catName === name);
+                    const todayCount = catVisits.filter((v) => new Date(v.timestamp).toDateString() === nowStr).length;
+                    const cfgCat = configuredCats.find((c) => c.name === name);
+                    const latestWeight = catVisits.length > 0
+                        ? Number(catVisits[0].weightLbs).toFixed(2)
+                        : (cfgCat && cfgCat.weightLbs ? Number(cfgCat.weightLbs).toFixed(2) : '--');
+                    return `
+                        <div class="cat-card">
+                            <div>
+                                <div class="cat-card-name">${escapeHtml(name)}</div>
+                                <div class="cat-card-sub">${todayCount} visit${todayCount === 1 ? '' : 's'} today</div>
+                            </div>
+                            <div class="cat-card-weight">${latestWeight !== '--' ? latestWeight + ' lb' : '--'}</div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                catCardsEl.style.display = 'none';
+                catCardsEl.innerHTML = '';
+            }
+
+            // Render filter pills
+            const pillsEl = document.getElementById('catFilterPills');
+            if (selectedCatFilter !== 'ALL' && !catNames.includes(selectedCatFilter)) {
+                selectedCatFilter = 'ALL';
+            }
+            if (catNames.length > 1) {
+                pillsEl.innerHTML = [
+                    `<button type="button" class="cat-pill ${selectedCatFilter === 'ALL' ? 'active' : ''}" onclick="setCatFilter('ALL')">All (${visits.length})</button>`,
+                    ...catNames.map((n) => {
+                        const cnt = visits.filter((v) => v.catName === n).length;
+                        const safeJs = escapeHtml(n).replace(/'/g, "\\'");
+                        return `<button type="button" class="cat-pill ${selectedCatFilter === n ? 'active' : ''}" onclick="setCatFilter('${safeJs}')">${escapeHtml(n)} (${cnt})</button>`;
+                    })
+                ].join('');
+            } else {
+                pillsEl.innerHTML = `<span style="font-size: 11px; color: #333;">Recent Visits (${visits.length})</span>`;
+            }
+
+            // Render table rows
+            const tbody = document.getElementById('visitsTableBody');
+            const filtered = selectedCatFilter === 'ALL'
+                ? visits
+                : visits.filter((v) => v.catName === selectedCatFilter);
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="3" class="empty-log">
+                            ${state.setupRequired
+                                ? 'Connect your Whisker account in config.json to start logging visits.'
+                                : 'No cat visits recorded yet.'}
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map((v) => {
+                const w = v.weightLbs != null ? `${Number(v.weightLbs).toFixed(2)} lbs` : '--';
+                return `
+                    <tr>
+                        <td>${escapeHtml(formatVisitTime(v.timestamp))}</td>
+                        <td><strong>${escapeHtml(v.catName || 'Cat')}</strong></td>
+                        <td style="text-align: right; font-family: 'Courier New', monospace; font-weight: bold;">${escapeHtml(w)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function setCatFilter(filterName) {
+            selectedCatFilter = filterName;
+            if (appState) renderVisitsAndCats(appState);
+        }
+
+        // Cat Profile Editor
+        function toggleCatEditor(forceState) {
+            const box = document.getElementById('catEditor');
+            const open = typeof forceState === 'boolean' ? forceState : box.style.display !== 'block';
+            if (open) {
+                const rowsEl = document.getElementById('catEditorRows');
+                rowsEl.innerHTML = '';
+                const existing = (appState && Array.isArray(appState.cats) && appState.cats.length > 0)
+                    ? appState.cats
+                    : [{ name: '', weightLbs: '' }];
+                existing.forEach((c) => addCatEditorRow(c.name || '', c.weightLbs || ''));
+                box.style.display = 'block';
+            } else {
+                box.style.display = 'none';
+            }
+        }
+
+        function addCatEditorRow(name, weight) {
+            const rowsEl = document.getElementById('catEditorRows');
+            const div = document.createElement('div');
+            div.className = 'editor-row';
+            div.innerHTML = `
+                <input type="text" class="win98-input cat-name-in" placeholder="Cat name (e.g. Mochi)" value="${escapeHtml(name)}">
+                <input type="number" step="0.1" min="2" max="30" class="win98-input cat-weight-in" placeholder="lbs (e.g. 11.2)" value="${escapeHtml(weight)}">
+                <button type="button" class="btn" onclick="this.parentElement.remove()" title="Remove">✕</button>
+            `;
+            rowsEl.appendChild(div);
+        }
+
+        async function saveCatProfiles() {
+            const rows = document.querySelectorAll('#catEditorRows .editor-row');
+            const cats = [];
+            rows.forEach((r) => {
+                const name = r.querySelector('.cat-name-in').value.trim();
+                const weightLbs = parseFloat(r.querySelector('.cat-weight-in').value);
+                if (name && !isNaN(weightLbs) && weightLbs > 0) {
+                    cats.push({ name, weightLbs });
+                }
+            });
+            await sendCommandPayload({ action: 'save_cats', cats });
+            toggleCatEditor(false);
+        }
+
+        // Command Dispatch (Dual-mode: Local Express on LAN, Firestore Cloud Queue on g-arcy.com)
+        async function sendCommandPayload(payload) {
+            if (isLocalLan) {
+                const res = await fetch('/api/litter/cmd', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!res.ok || data.success === false) {
+                    throw new Error(data.error || `HTTP ${res.status}`);
+                }
+                await fetchLocalState();
+                return data;
+            }
+
+            if (!window.db) {
+                throw new Error('Cloud connection is not ready yet.');
+            }
+
+            const docRef = await window.db.collection('litter_jobs').add({
+                ...payload,
+                status: 'pending',
+                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+
+            // Wait up to 12s for Raspberry Pi subscriber to process & delete the queued job
+            await new Promise((resolve) => {
+                const unsub = docRef.onSnapshot((snap) => {
+                    if (!snap.exists) {
+                        unsub();
+                        resolve();
+                    }
+                }, () => {
+                    unsub();
+                    resolve();
+                });
+                setTimeout(() => {
+                    unsub();
+                    resolve();
+                }, 12000);
+            });
+            return { success: true };
+        }
+
+        async function sendAction(actionName) {
+            const btnMap = { refresh: 'refreshBtn', clean_cycle: 'cleanBtn', reset: 'resetBtn' };
+            const btn = document.getElementById(btnMap[actionName]);
+            if (btn) btn.disabled = true;
+            try {
+                await sendCommandPayload({ action: actionName });
+            } catch (err) {
+                alert('Command failed: ' + err.message);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        // Native Web Push Setup
+        function isIosNonStandalone() {
+            const ua = window.navigator.userAgent || '';
+            const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            return isIOS && !isStandalone;
+        }
+
+        async function initServiceWorkerAndPush() {
+            const statusLine = document.getElementById('pushStatusText');
+            const toggleBtn = document.getElementById('pushToggleBtn');
+            const iosHint = document.getElementById('iosInstallHint');
+
+            if (isIosNonStandalone()) {
+                iosHint.style.display = 'block';
+                toggleBtn.disabled = true;
+                statusLine.textContent = 'Add to Home Screen on iPhone to unlock native Web Push.';
+                return;
+            }
+
+            if (!window.isSecureContext) {
+                toggleBtn.disabled = true;
+                statusLine.textContent = 'Open https://g-arcy.com/litter/ on your phone to subscribe to Web Push.';
+                return;
+            }
+
+            if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+                toggleBtn.disabled = true;
+                statusLine.textContent = 'Web Push is not supported in this browser.';
+                return;
+            }
+
+            try {
+                swRegistration = await navigator.serviceWorker.register('../sw.js', { scope: '../' });
+                const existingSub = await swRegistration.pushManager.getSubscription();
+                if (existingSub && existingSub.endpoint) {
+                    localEndpointHash = await sha256Short(existingSub.endpoint);
+                }
+                refreshPushUiState();
+            } catch (err) {
+                console.warn('Service worker registration notice:', err);
+                statusLine.textContent = 'Could not register Service Worker: ' + err.message;
+            }
+        }
+
+        function refreshPushUiState() {
+            const statusLine = document.getElementById('pushStatusText');
+            const toggleBtn = document.getElementById('pushToggleBtn');
+            const testBtn = document.getElementById('testPushBtn');
+
+            if (!swRegistration || isIosNonStandalone() || !window.isSecureContext) return;
+
+            const serverHashes = (appState && Array.isArray(appState.subscriberHashes)) ? appState.subscriberHashes : [];
+            const totalCount = (appState && typeof appState.subscriberCount === 'number') ? appState.subscriberCount : 0;
+
+            isThisDeviceSubscribed = Boolean(localEndpointHash && serverHashes.includes(localEndpointHash));
+
+            if (isThisDeviceSubscribed) {
+                toggleBtn.textContent = 'Disable Alerts on This Device';
+                toggleBtn.classList.remove('btn-primary');
+                testBtn.style.display = 'inline-flex';
+                statusLine.textContent = `✓ Critical alerts active on this device (${totalCount} device${totalCount === 1 ? '' : 's'} subscribed).`;
+            } else {
+                toggleBtn.textContent = 'Enable Alerts on This Device';
+                toggleBtn.classList.add('btn-primary');
+                testBtn.style.display = 'none';
+                statusLine.textContent = totalCount > 0
+                    ? `Not enabled on this device (${totalCount} other device${totalCount === 1 ? '' : 's'} subscribed).`
+                    : 'No devices subscribed yet.';
+            }
+        }
+
+        async function togglePushSubscription() {
+            const toggleBtn = document.getElementById('pushToggleBtn');
+            const statusLine = document.getElementById('pushStatusText');
+            if (!swRegistration) return;
+
+            toggleBtn.disabled = true;
+            try {
+                const existingSub = await swRegistration.pushManager.getSubscription();
+
+                if (isThisDeviceSubscribed && existingSub) {
+                    statusLine.textContent = 'Removing alert subscription...';
+                    const epHash = await sha256Short(existingSub.endpoint);
+                    await existingSub.unsubscribe();
+                    await sendCommandPayload({ action: 'unsubscribe_push', endpointHash: epHash });
+                    localEndpointHash = null;
+                    isThisDeviceSubscribed = false;
+                    refreshPushUiState();
+                    return;
+                }
+
+                if (!appState || !appState.vapidPublicKey) {
+                    throw new Error('Waiting for VAPID key from Raspberry Pi — make sure litter service is running.');
+                }
+
+                const perm = await Notification.requestPermission();
+                if (perm !== 'granted') {
+                    throw new Error('Notification permission was denied.');
+                }
+
+                statusLine.textContent = 'Registering push subscription with Raspberry Pi...';
+                // If browser held an orphaned subscription not on Pi, re-subscribe cleanly with current VAPID key
+                if (existingSub) {
+                    try { await existingSub.unsubscribe(); } catch (e) {}
+                }
+
+                const newSub = await swRegistration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(appState.vapidPublicKey)
+                });
+
+                const subJson = newSub.toJSON();
+                localEndpointHash = await sha256Short(subJson.endpoint);
+
+                await sendCommandPayload({
+                    action: 'subscribe_push',
+                    subscription: subJson,
+                    label: navigator.platform || 'Browser',
+                    sendConfirmation: true
+                });
+
+                isThisDeviceSubscribed = true;
+                refreshPushUiState();
+            } catch (err) {
+                console.error(err);
+                statusLine.textContent = '✗ Alert setup error: ' + err.message;
+            } finally {
+                toggleBtn.disabled = false;
+            }
+        }
+
+        async function sendTestPush() {
+            const testBtn = document.getElementById('testPushBtn');
+            const statusLine = document.getElementById('pushStatusText');
+            testBtn.disabled = true;
+            statusLine.textContent = 'Sending test notification from Raspberry Pi...';
+            try {
+                await sendCommandPayload({
+                    action: 'test_push',
+                    endpointHash: localEndpointHash || null
+                });
+                statusLine.textContent = '✓ Test notification sent! Check your phone/desktop banner.';
+            } catch (err) {
+                statusLine.textContent = '✗ Test alert failed: ' + err.message;
+            } finally {
+                testBtn.disabled = false;
+            }
+        }
+
+        // Data Transport Initialization
+        async function fetchLocalState() {
+            try {
+                const res = await fetch('/api/litter/state');
+                if (res.ok) {
+                    const data = await res.json();
+                    renderState(data);
+                    document.getElementById('connModeField').textContent = 'LOCAL PI';
+                }
+            } catch (err) {
+                document.getElementById('connModeField').textContent = 'PI OFFLINE';
+            }
+        }
+
+        function startDataSync() {
+            if (isLocalLan) {
+                fetchLocalState();
+                setInterval(fetchLocalState, 15000);
+                return;
+            }
+
+            if (window.db) {
+                document.getElementById('connModeField').textContent = 'CLOUD LIVE';
+                window.db.collection('litter_state').doc('main').onSnapshot((doc) => {
+                    if (doc.exists) {
+                        renderState(doc.data());
+                    } else {
+                        document.getElementById('statusText').textContent = 'WAITING FOR PI...';
+                    }
+                }, (err) => {
+                    console.error('Firestore listener error:', err);
+                    document.getElementById('connModeField').textContent = 'SYNC ERROR';
+                });
+            } else {
+                document.getElementById('connModeField').textContent = 'OFFLINE';
+            }
+        }
+
+        initBars();
+        startDataSync();
+        initServiceWorkerAndPush();
+    </script>
+</body>
+</html>

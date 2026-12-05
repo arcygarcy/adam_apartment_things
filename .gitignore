@@ -1,12 +1,23 @@
 # Dependencies
 node_modules/
 venv/
+lights/venv/
 lights/listener/venv/
+litter/venv/
+litter/listener/venv/
 
 # Environment & Private Backend Credentials
 firebase-config.json
 firebase-service-account.json
 lights/listener/config.json
+litter/listener/config.json
+litter/listener/state.json
+litter/listener/state.json.tmp
+litter/listener/subscriptions.json
+litter/listener/subscriptions.json.tmp
+litter/listener/vapid_private.pem
+litter/listener/vapid_keys.json
+litter/listener/vapid_keys.json.tmp
 order_counter.json
 firestore.rules
 firebase.json
